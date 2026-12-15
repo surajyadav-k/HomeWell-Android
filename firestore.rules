@@ -1,0 +1,43 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    // Replace this marker with the UID printed by the ESP32's one-time anonymous Firebase sign-in.
+    function homewellDevice() { return signedIn() && request.auth.uid == 'REPLACE_WITH_DEVICE_AUTH_UID'; }
+
+    match /homes/primary {
+      allow read: if signedIn();
+      allow create, update: if homewellDevice()
+        && request.resource.data.temperature is number
+        && request.resource.data.temperature >= -40 && request.resource.data.temperature <= 80
+        && request.resource.data.humidity is number
+        && request.resource.data.humidity >= 0 && request.resource.data.humidity <= 100
+        && request.resource.data.gas is int
+        && request.resource.data.gas >= 0 && request.resource.data.gas <= 4095
+        && request.resource.data.flame in [0, 1]
+        && request.resource.data.updatedAt is int;
+      allow delete: if false;
+    }
+    match /sensorHistory/{sampleId} {
+      allow read: if signedIn();
+      allow create: if homewellDevice()
+        && request.resource.data.temperature is number
+        && request.resource.data.humidity is number
+        && request.resource.data.gas is int
+        && request.resource.data.flame in [0, 1]
+        && request.resource.data.observedAt is int;
+      allow update, delete: if false;
+    }
+    match /users/{uid} {
+      allow read, create, update: if signedIn() && request.auth.uid == uid;
+      allow delete: if false;
+      match /alerts/{alertId} {
+        allow read, delete: if signedIn() && request.auth.uid == uid;
+        allow create: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['title', 'message', 'severity', 'read', 'createdAt']);
+        allow update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      }
+    }
+  }
+}
